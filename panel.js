@@ -105,7 +105,10 @@ function buildRows(metadata, { statusMap, displayStatusKey, isLive = () => true,
       const info = stageInfo(meta, stages);
       // The stage owns the icon unless a person is needed: needs-input,
       // permission and error keep their own, and the colour is the status's.
+      // A stage with its own `color` (a question) wears it whatever the status,
+      // and one marked `attention` sorts with the rows that need a person.
       const stageIcon = info && !ATTENTION_STATES.has(key) ? (info.def?.codicon ?? NEUTRAL_STAGE_ICON) : null;
+      const stageColor = stageIcon ? (info.def?.color ?? null) : null;
       return {
         name,
         label: name,
@@ -114,9 +117,9 @@ function buildRows(metadata, { statusMap, displayStatusKey, isLive = () => true,
         status: meta.status ?? null,
         displayStatus: key ?? null,
         codicon: stageIcon ?? (cfg ? cfg.codicon : null),
-        color: cfg ? cfg.color : null,
+        color: stageColor ?? (cfg ? cfg.color : null),
         tooltip: tooltipFor(meta, now, info, stages),
-        group: groupOf(meta.status ?? null),
+        group: info?.def?.attention ? 0 : groupOf(meta.status ?? null),
         createdAt: meta.createdAt ?? null,
         _created: createdMs(meta),
       };

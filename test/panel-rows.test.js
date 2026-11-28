@@ -85,6 +85,25 @@ check('a label not mentioning the name is all progress', progressText({ baseLabe
   check('attention first, then working, then the rest; newest first in each', JSON.stringify(order) === JSON.stringify(want), order);
 }
 
+// ── a stage with its own colour (#question) ─────────────────────────────────
+{
+  const stages = [
+    { key: 'ci', label: 'CI', codicon: 'beaker' },
+    { key: 'question', label: 'Question', codicon: 'bell-dot', color: 'charts.orange', attention: true },
+  ];
+  const out = rows({
+    'idle-new': { status: 'idle', createdAt: at(9) },
+    'q':        { status: 'idle', stage: 'question', createdAt: at(1) },
+    'c':        { status: 'idle', stage: 'ci', createdAt: at(2) },
+    'qe':       { status: 'error', stage: 'question', createdAt: at(0) },
+  }, { stages });
+  const q = out.find(r => r.name === 'q'), c = out.find(r => r.name === 'c'), qe = out.find(r => r.name === 'qe');
+  check('a stage colour wins over the status colour', q.codicon === 'bell-dot' && q.color === 'charts.orange', q);
+  check('a stage with no colour keeps the status colour', c.color === 'terminal.ansiGreen', c);
+  check('an attention stage sorts with the rows that need a person', out[0].name === 'q' || out[1].name === 'q', out.map(r => r.name));
+  check('error keeps its own icon and colour over a stage colour', qe.codicon === 'error' && qe.color === 'terminal.ansiRed', qe);
+}
+
 // ── liveness ────────────────────────────────────────────────────────────────
 {
   const names = rows({ a: { status: 'idle' }, gone: { status: 'working' } }, { isLive: n => n !== 'gone' }).map(r => r.name);

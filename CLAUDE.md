@@ -244,6 +244,38 @@ only other channel and is overwritten by whatever writes last.
   consumers' output. The bridge adds no text of its own to a description.
 - The All hosts view passes no stages, so its rows are unchanged; a stage there is future work.
 
+## Fields are a map the bridge never reads (v0.40.0+)
+
+`stage` says which step a row is on and `stageDetail` says a little more, in prose. Consumers that drew
+their own dashboards from `/list` needed small structured facts too (a count against a total, a linked
+id, a number of checks), wrote them into `stageDetail`, and parsed them back out with regexes. Any
+change of wording then broke the consumer silently. `fields` / `fieldsChangedAt` sit next to `stage` in
+the registry, written by `/set-fields` (`bridgectl fields <name> key=value… | --clear`) and returned on
+every `/list` row. Decisions worth knowing:
+
+- **A free-form map, not named fields.** The alternative was adding `progressDone`, `progressTotal`,
+  `linkedId` and so on to the row. Each would be the bridge deciding what a consumer's work consists of,
+  and each new consumer would need a bridge release for its own fact. A map lets the consumer name its
+  keys, the same principle as `stage`: the caller supplies the meaning.
+- **The bridge refuses to define consumer keys.** It reserves none, ships none, documents none as
+  special, and never reads one: no key changes the panel, the status, the sweep or anything else. The
+  panel draws nothing from the map; rows in both views carry it through for whoever reads them. A key the
+  bridge started to interpret would become a contract with one consumer.
+- **Values are strings, as written.** Typed values would mean the bridge guessing that `"007"` is a
+  number. Consumers convert, which keeps the bridge type-blind and the contract one sentence long.
+- **Merge, not replace.** Separate writers (a hook, a script, the agent) can each own their keys without
+  reading first. An empty value removes a key; `clear=1` empties the map, and with pairs replaces it.
+- **Caps are 400s, not truncation** (16 keys, key `^[a-z][A-Za-z0-9_]{0,31}$`, value ≤ 256 characters),
+  unlike a note, which is truncated. A clipped note still carries its head; a clipped value is a
+  different value, and a consumer reading `"12"` out of a cut `"1234"` would be wrong without knowing it.
+  One bad pair fails the whole call, so a row is never half-written. The caps exist because `/list` is
+  polled constantly and carries every row's map: anything long belongs in a note.
+- **An empty map is `null`**, the same as never set, so a consumer has one "nothing here" to test.
+  `fieldsChangedAt` moves only when the contents change (a clear included), the same reasoning as
+  `statusChangedAt`: a writer re-announcing the same values must not look like progress.
+- **An older bridge answers `/set-fields` with a bare `404 Not found`**, which the CLI maps to exit 4
+  (`unsupported-by-bridge`), as for `stage`. A JSON 404 is an unknown tab; a text one is an old bridge.
+
 ## Env var names: expand/contract off `HH_` (#57, v0.27.0+)
 
 Every terminal `/open-terminal` spawns gets `VSCODE_BRIDGE_ORCHESTRATOR_ID` and `VSCODE_BRIDGE_STATUS_URL` exported into it now, matching the `VSCODE_BRIDGE_PORT` prefix the extension already used. They used to be `HH_ORCHESTRATOR_ID` / `HH_BRIDGE_STATUS_URL` — named after `house.health`, one private consumer, even though every hook and script that talks to the bridge reads them. That's a naming leak in a general-purpose extension's public contract, not a behavior change, which is why this is expand/contract rather than a rename in place: **this release exports both old and new names side by side.** Nothing that reads either name breaks.
@@ -643,6 +675,7 @@ All endpoints are GET with query-string params (not POST/JSON — see `bridge.js
 | `/worker-permission` | A headless worker's escalated permission prompt: read it (no `behavior=`), or answer with `behavior=allow` or `behavior=deny` |
 | `/set-note` · `/note` · `/clear-note` | A worker's short handoff for its orchestrator (`text=` / `textFile=`) |
 | `/set-output` · `/output` · `/clear-output` | Read-back: the turn's final assistant text, pushed in by a Stop hook |
+| `/set-fields` | Merge caller-owned `key=value` fields into a row (`key=` removes one, `clear=1` all) — never interpreted; returned on `/list` |
 | `/set-pr` | Record a PR url on a tracked terminal (`name=`, `url=`) — advisory, last write wins |
 | `/announce` | Presence: self-reported status for this window's main agent (`status=`), written into its `bridges/<id>.json` entry |
 | `/api/bridges` | Presence: every live window's registry entry, this one included — reads `~/.vscode-terminal-bridge/bridges/`, reaping only confirmed-dead pids |
@@ -669,6 +702,8 @@ bash ~/.vscode-terminal-bridge/bin/bridgectl.sh note get <name>
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh output <name> [--n=<1..3>]
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh bg-task {start|end|clear} [--name=<name>]
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh pr <name> <url>
+bash ~/.vscode-terminal-bridge/bin/bridgectl.sh stage <name> <key> [--detail <text>] | stage <name> --clear
+bash ~/.vscode-terminal-bridge/bin/bridgectl.sh fields <name> key=value [key=value...] | fields <name> --clear
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh announce <status>
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh agents
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh hook-status <status> [--name=<name>]

@@ -111,6 +111,8 @@ function buildRows(metadata, { statusMap, displayStatusKey, isLive = () => true,
         label: name,
         description: info ? stageDescription(info, meta) : progressText(meta, name) || firstLine(meta.note),
         stage: info ? info.key : null,
+        // v0.40.0+ — the caller's key/value map, carried for consumers, not drawn.
+        fields: meta.fields ?? null,
         status: meta.status ?? null,
         displayStatus: key ?? null,
         codicon: stageIcon ?? (cfg ? cfg.codicon : null),

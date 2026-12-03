@@ -1726,7 +1726,7 @@ Without systemd, run it under anything that restarts it: `node headless.js --fol
 
 ### The unit
 
-`systemd/vscode-terminal-bridge.service`: `Restart=always`, `WantedBy=default.target`, the `node` path and `PATH` recorded at install time (systemd's default `PATH` has no nvm or Homebrew node), and **`KillMode=process`**. The tmux server is forked from the bridge, so it sits in the unit's cgroup; the default `KillMode=control-group` would kill every terminal on each restart.
+`systemd/vscode-terminal-bridge.service`: `Restart=always`, `WantedBy=default.target`, the `node` path and `PATH` recorded at install time (systemd's default `PATH` has no nvm or Homebrew node), and **`KillMode=process`**. The tmux server is forked from the bridge, so it sits in the unit's cgroup; the default `KillMode=control-group` would kill every terminal on each restart. **`OOMPolicy=continue`**: a worker process the kernel kills for memory sits in the same cgroup, and the default `OOMPolicy=stop` would mark the whole unit failed and restart the bridge.
 
 ### The tmux backend
 

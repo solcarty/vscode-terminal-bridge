@@ -734,7 +734,7 @@ Records a tracked terminal's label, status and color in the bridge's registry, w
 | `working` | `$(loading~spin)` | cyan | `PreToolUse` — agent is actively running a tool |
 | `needs-you` | `$(bell-dot)` | yellow | `Notification` — a prompt is on screen and a person must answer it. `send`/`nudge` are refused (v0.37.0+) |
 | `blocked` | `$(circle-slash)` | red | The turn ended with no handoff (the note-before-exit guard), or a worker is stuck. A person is needed, but nothing is on screen: `send` goes through (v0.37.0+) |
-| `waiting` | `$(watch)` | blue | The turn ended with a handoff while background work is outstanding (`pendingTasks > 0`). `send` goes through (v0.37.0+) |
+| `waiting` | `$(watch)` | blue | The turn ended with a handoff while background work is outstanding (`pendingTasks > 0`). From v0.39.0 a live background Bash shell (`run_in_background`, which fires no `TaskCreated`) counts too, and is released on the next hook. `send` goes through (v0.37.0+) |
 | `stopped` | `$(debug-stop)` | green | The turn ended with a handoff and nothing is outstanding; also the idle-nudge downgrade. `send` goes through (v0.37.0+) |
 | `needs-input` | `$(bell-dot)` | yellow | **Deprecated alias of `needs-you`.** Accepted on write and stored as `needs-you`; to be removed in v0.38.0. Rows stored by an older bridge still render |
 | `idle` | `$(debug-pause)` | green | Still accepted for callers that write it themselves. The hooks write `stopped`/`waiting` instead |

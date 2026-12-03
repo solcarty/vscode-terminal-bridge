@@ -95,6 +95,7 @@ bash ~/.vscode-terminal-bridge/bin/bridgectl.sh note get <name>                 
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh output <name> [--n=<1..3>]                  # read back what it last said
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh pr <name> <url>                             # record a PR url (advisory, last write wins)
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh stage <name> <key> [--detail <text>]         # consumer-defined stage (v0.34.0+); stage <name> --clear removes it
+bash ~/.vscode-terminal-bridge/bin/bridgectl.sh fields <name> key=value [key=value...]      # caller-owned fields (v0.40.0+); key= removes one, --clear removes all
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh rename <name> <label> [icon] [color]   # registry only — the tab keeps its open-time title
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh announce <status>                           # this window's own agent, not a tab
 bash ~/.vscode-terminal-bridge/bin/bridgectl.sh agents                                      # every live window — cwd-independent
@@ -127,7 +128,7 @@ Both handle port discovery (walking up for `.vscode-bridge-port`, preferring `$V
 | `3` | unreachable | No connection was made **and** `ping` fails too. | `{"ok":false,"reason":"bridge-unreachable"}` |
 | `5` | unconfirmed | The request was sent and no reply came back in time. **The write may have happened.** | `{"ok":false,"reason":"unconfirmed",...}` |
 
-Never treat `5` as "not sent" and never retry it blind: a retried `send` pastes the same text twice. Check `list` first (`lastSendAt`, `lastSendDelivery`, or whether the tab exists) and act on what it shows. `2` stays usage, and `4` stays `stage`'s `unsupported-by-bridge`. `send` and `nudge` wait 30 s (a paste send measured 14 s on a busy host), `open` 10 s, `status` and `close` 5 s. `open` prints its reason to stderr instead of stdout. `status` no longer swallows failures: a refused, unreachable or timed-out rename exits non-zero. The hooks (`hook-status`, `hook-prompt`, `hook-output`) absorb every code and always exit 0, because a hook that fails blocks the turn.
+Never treat `5` as "not sent" and never retry it blind: a retried `send` pastes the same text twice. Check `list` first (`lastSendAt`, `lastSendDelivery`, or whether the tab exists) and act on what it shows. `2` stays usage, and `4` stays `stage`'s and `fields`'s `unsupported-by-bridge`. `send` and `nudge` wait 30 s (a paste send measured 14 s on a busy host), `open` 10 s, `status` and `close` 5 s. `open` prints its reason to stderr instead of stdout. `status` no longer swallows failures: a refused, unreachable or timed-out rename exits non-zero. The hooks (`hook-status`, `hook-prompt`, `hook-output`) absorb every code and always exit 0, because a hook that fails blocks the turn.
 
 Before v0.36.0 `open`/`close`/`status` returned 0 silently when no bridge could be found; they now exit `3`. A cleanup path that runs them under `set -e` and expects that silence should add `|| true`.
 
@@ -460,7 +461,10 @@ curl "http://127.0.0.1:${PORT}/list"
       "noteBytes": 128, "noteTruncated": false,
       "lastOutputAt": "2026-08-05T11:51:02.310Z", "outputCount": 3,
       "prUrl": "https://github.com/solcarty/vscode-terminal-bridge/pull/50",
-      "prSetAt": "2026-08-05T11:53:00.001Z"
+      "prSetAt": "2026-08-05T11:53:00.001Z",
+      "stage": null, "stageDetail": null, "stageChangedAt": null,
+      "fields": { "done": "45", "total": "120" },
+      "fieldsChangedAt": "2026-08-05T11:50:40.118Z"
     }
   ]
 }
@@ -487,6 +491,7 @@ Status alone answers "what state is this in". The question an orchestrator actua
 | `noteUpdatedAt` | A worker publishes a note via `/set-note` (v0.22.0+). The **body is not in `/list`** — fetch it from [`/note`](#get-set-note--get-note--get-clear-note) for the entries whose timestamp moved. |
 | `stageChangedAt` | A caller sets a [stage](#get-set-stage) with a different key (v0.34.0+). Same key again only updates `stageDetail`. `stage` / `stageDetail` are `null` when none is set; the response also carries the configured `stages`. |
 | `prSetAt` | A caller sets `prUrl` via [`/set-pr`](#get-set-pr) (v0.25.0+). Last write wins. |
+| `fieldsChangedAt` | A [`/set-fields`](#get-set-fields) call changes the row's `fields` map, a clear included (v0.40.0+). Re-writing the same values leaves it alone. `fields` is the map itself, string values as written, or `null` when the row has none. |
 
 `pendingTasks` / `bgTask` / `displayStatus` carry the background-work dimension — see [`/bg-task`](#get-bg-task) for why that is separate from `status`. `status` remains the raw turn state; `displayStatus` is what the tab renders.
 
@@ -1138,6 +1143,47 @@ bash ~/.vscode-terminal-bridge/bin/bridgectl.sh stage my-tab --clear
 
 ---
 
+### `GET /set-fields`
+
+Caller-owned key/value fields on a row (v0.40.0+), for small structured facts about the work in a tab: a count against a total, a linked id, a number of checks. A consumer that builds its own dashboard from `/list` reads them as data instead of parsing them out of `stageDetail` prose. The bridge stores and returns them and never interprets a key; the meaning is the caller's.
+
+```bash
+bash ~/.vscode-terminal-bridge/bin/bridgectl.sh fields my-tab done=45 total=120 eta=14:30
+bash ~/.vscode-terminal-bridge/bin/bridgectl.sh fields my-tab eta=          # removes eta, keeps the rest
+bash ~/.vscode-terminal-bridge/bin/bridgectl.sh fields my-tab --clear       # removes every field
+# or: curl "http://127.0.0.1:${PORT}/set-fields?name=my-tab&done=45&total=120&eta=14%3A30"   (clear=1 to remove all)
+```
+
+```json
+{ "ok": true, "name": "my-tab", "fields": { "done": "45", "total": "120", "eta": "14:30" }, "fieldsChangedAt": "2026-12-03T14:02:11.004Z" }
+```
+
+- **Every param except `name` and `clear` is a field.** A call **merges** into the row's existing fields, so separate writers can each own their keys. `<key>=` with an empty value removes that key. `clear=1` removes every field first, so `clear=1` with pairs replaces the map. A key repeated in one call takes its last value.
+- **Values are strings, as written.** `done=45` comes back as `"45"`; convert numbers yourself. The bridge is type-blind on purpose.
+- **Caps**, each a `400` that writes nothing (one bad pair fails the whole call):
+  - at most **16** keys per row, counted after the merge;
+  - keys match `^[a-z][A-Za-z0-9_]{0,31}$` (so `name` and `clear`, the route's own params, can't be keys);
+  - values are at most **256** characters.
+
+  `/list` is polled constantly and every row carries its map, so the fields must stay small. Anything long belongs in a [note](#get-set-note--get-note--get-clear-note).
+- **Errors:** unknown `name` → `404`; no `name`, or no pairs without `clear=1` → `400`.
+- **`/list`** returns `fields` (the object, or `null` when the row has none) and `fieldsChangedAt` on every row. `fieldsChangedAt` is when the map's contents last changed, a clear included; re-writing the same values leaves it alone. It is `null` only on a row whose fields never changed. No existing key changes, and a caller that never calls `/set-fields` sees `fields: null` and nothing else.
+- **Storage:** with the row's other metadata (`stage`, `note`), so fields survive a window reload or a headless bridge restart, on both backends. The panel draws nothing from them; the [All hosts](#the-all-hosts-view) rows carry them through unchanged.
+
+**An older bridge answers `/set-fields` with its plain `404 Not found`** (a text body, not JSON). Treat that as "not supported", so a consumer can roll out ahead of the bridge. `bridgectl fields` does this for you and exits `4` with `{"ok":false,"reason":"unsupported-by-bridge"}`.
+
+**Exit codes of `bridgectl fields`:** `0` set or cleared (also when no bridge is reachable, like `stage`); `1` the bridge refused (unknown terminal, a bad key or value, over a cap; stdout is its JSON); `2` usage; `4` the running bridge is older than v0.40.0. A consumer that may meet an older install should ignore `4`, and also `2` from an older `bridgectl` that has no `fields` verb.
+
+**Example:** a tab running a long data import reports its progress, and your own status page reads `/list`:
+
+```bash
+bash ~/.vscode-terminal-bridge/bin/bridgectl.sh fields import done=45 total=120 eta=14:30
+# the status page, every few seconds:
+bash ~/.vscode-terminal-bridge/bin/bridgectl.sh list | jq '.terminals[] | select(.name == "import") | .fields'
+```
+
+---
+
 ### `GET /sweep`
 
 Closes tracked terminals left behind in a removed worktree. It disposes the
@@ -1642,6 +1688,9 @@ bash $BRIDGE open build "$PWD" "npm run build"
 # From the build script itself:
 bash $BRIDGE status build working
 bash $BRIDGE status build idle      # or: error
+
+# Progress for a status page of your own, read back from `list` as data:
+bash $BRIDGE fields build step=3 steps=7
 ```
 
 Prefer `status=` over a hand-written `label=`: the bridge owns the codicon and colour, the update is idempotent, and repeat calls don't reset `statusChangedAt`. Shell-level coverage for tabs you didn't spawn is a `preexec`/`precmd` pair in `~/.zshrc` calling the same two commands.

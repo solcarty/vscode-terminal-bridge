@@ -632,6 +632,56 @@ async function setStage(context, name, key, detail) {
 }
 
 // ---------------------------------------------------------------------------
+// fields (v0.40.0+): a caller-owned key/value map per terminal. The bridge
+// stores it and hands it back on /list and never reads a key: what `done` or
+// `total` means is the consumer's business, the same rule as `stage`. Values
+// are strings as written. The caps keep a row small, because /list is polled
+// constantly and every row carries its map.
+const MAX_FIELDS = 16;
+const FIELD_KEY_RE = /^[a-z][A-Za-z0-9_]{0,31}$/;
+const MAX_FIELD_VALUE_CHARS = 256;
+// The route's own params, so never field keys.
+const FIELD_RESERVED = new Set(['name', 'clear']);
+
+// Validates one /set-fields call's key=value pairs. Returns an error string,
+// or null when every pair is acceptable on its own (the key-count cap is
+// checked after the merge, in setFields).
+function fieldUpdateError(updates) {
+  for (const [k, v] of updates) {
+    if (FIELD_RESERVED.has(k)) return `"${k}" is reserved and cannot be a field key`;
+    if (!FIELD_KEY_RE.test(k)) return `bad field key "${k.slice(0, 40)}": keys match ${FIELD_KEY_RE.source}`;
+    if (Array.from(v).length > MAX_FIELD_VALUE_CHARS) return `value of "${k}" is over ${MAX_FIELD_VALUE_CHARS} characters`;
+  }
+  return null;
+}
+
+// Merges `updates` ([key, value] pairs, an empty value removing its key) into
+// the row's fields; `clear` empties them first. Returns null for an unknown
+// name, { error } when the result would break a cap (nothing is written), or
+// the stored { fields, fieldsChangedAt }. An empty map is stored as null, the
+// same as never set. fieldsChangedAt moves only when the map's contents change.
+async function setFields(context, name, updates, clear) {
+  const meta = loadMetadata(context);
+  if (!meta[name]) return null;  // never conjure an entry for an untracked name
+  const error = fieldUpdateError(updates);
+  if (error) return { error };
+  const prev = meta[name].fields && typeof meta[name].fields === 'object' ? meta[name].fields : {};
+  const next = clear ? {} : { ...prev };
+  for (const [k, v] of updates) {
+    if (v === '') delete next[k];
+    else next[k] = v;
+  }
+  const count = Object.keys(next).length;
+  if (count > MAX_FIELDS) return { error: `a row holds at most ${MAX_FIELDS} fields; this would make ${count}` };
+  const fields = count ? next : null;
+  const prevKeys = Object.keys(prev);
+  const same = prevKeys.length === count && prevKeys.every(k => next[k] === prev[k]);
+  const fieldsChangedAt = same ? (meta[name].fieldsChangedAt ?? null) : new Date().toISOString();
+  await persistMetadata(context, name, { fields, fieldsChangedAt });
+  return { fields, fieldsChangedAt };
+}
+
+// ---------------------------------------------------------------------------
 // prUrl (#50, v0.25.0+): data plumbing only. The bridge stores a URL a caller
 // hands it and hands it back — no polling, no GitHub credentials, no CI
 // knowledge inside the extension. Whoever wants to know if that PR merged,
@@ -1972,6 +2022,32 @@ function startBridge(bridgeHost, context) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, name, ...stored }));
 
+    } else if (url.pathname === '/set-fields') {
+      // v0.40.0+ — every param but name/clear is a field: <key>=<value> sets
+      // it, <key>= removes it, clear=1 empties the map first. Merges, so
+      // separate writers can each own their keys.
+      const name = url.searchParams.get('name');
+      const clear = url.searchParams.get('clear') === '1';
+      const updates = [...url.searchParams].filter(([k]) => k !== 'name' && k !== 'clear');
+      if (!name || (!clear && updates.length === 0)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'name and at least one key=value (or clear=1) params required' }));
+        return;
+      }
+      const stored = await setFields(context, name, updates, clear);
+      if (!stored) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Terminal not found', name }));
+        return;
+      }
+      if (stored.error) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: stored.error, name }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, name, ...stored }));
+
     } else if (url.pathname === '/set-pr') {
       // #50 (v0.25.0+) — data plumbing only. Whoever polls the PR's actual
       // state (merged/closed/force-pushed) stays outside the bridge; this
@@ -2616,6 +2692,9 @@ function startBridge(bridgeHost, context) {
         stage: meta.stage ?? null,
         stageDetail: meta.stageDetail ?? null,
         stageChangedAt: meta.stageChangedAt ?? null,
+        // v0.40.0+ — the caller's key/value map, uninterpreted; null when unset.
+        fields: meta.fields ?? null,
+        fieldsChangedAt: meta.fieldsChangedAt ?? null,
         // #59 — `headless` when a live `bridgectl worker` holds the lock in
         // this row's cwd: send goes to its inbox, status comes from the
         // agent's event stream, and sessionId is what a takeover resumes.

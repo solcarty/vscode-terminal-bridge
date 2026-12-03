@@ -824,6 +824,47 @@ bridge_stage() {
   case "$out" in *'"ok":true'*) return 0 ;; *) return 1 ;; esac
 }
 
+# bridge_fields <name> key=value [key=value...] | bridge_fields <name> --clear [key=value...]
+#
+# Merges caller-owned fields into a tracked terminal's row (bridge v0.40.0+).
+# The bridge never interprets them: values are strings, returned as written on
+# /list. `key=` (empty value) removes that key; --clear removes every field
+# first, so --clear with pairs replaces the map.
+#
+# Exit codes, as bridge_stage: 0 set/cleared (or bridge unreachable: silent
+# no-op), 1 the bridge refused (unknown terminal, a bad key or value, over a
+# cap), 2 usage, and 4 when the running bridge is older than v0.40.0 and does
+# not know the route. A consumer that may meet an older bridge should treat 4
+# — and 2 from an older bridgectl with no `fields` verb — as ignorable.
+bridge_fields() {
+  local name="" clear=0 bad=0
+  local -a pairs=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --clear) clear=1 ;;
+      *=*)     if [ -z "$name" ]; then bad=1; else pairs+=("$1"); fi ;;
+      *)       if [ -z "$name" ]; then name="$1"; else bad=1; fi ;;
+    esac
+    shift || true
+  done
+  if [ "$bad" = 1 ] || [ -z "$name" ] || { [ "$clear" = 0 ] && [ "${#pairs[@]}" -eq 0 ]; }; then
+    echo "usage: bridgectl.sh fields <name> key=value [key=value...] | fields <name> --clear" >&2
+    return 2
+  fi
+  _bridge_active || return 0
+  local port out p
+  port=$(_bridge_port)
+  set -- --data-urlencode "name=$name"
+  [ "$clear" = 1 ] && set -- "$@" --data-urlencode "clear=1"
+  for p in ${pairs[@]+"${pairs[@]}"}; do set -- "$@" --data-urlencode "$p"; done
+  out=$(curl -sS -m 2 --get "$@" "http://127.0.0.1:${port}/set-fields" 2>/dev/null) || return 0
+  case "$out" in
+    '{'*) echo "$out" ;;
+    *)    echo '{"ok":false,"reason":"unsupported-by-bridge"}'; return 4 ;;
+  esac
+  case "$out" in *'"ok":true'*) return 0 ;; *) return 1 ;; esac
+}
+
 # bridge_announce <status> — self-reported presence status for THIS window's
 # main agent (bridge v0.27.0+, #55). The main agent is not one of the
 # bridge-managed terminals — it's the session driving them — so it can't be

@@ -1077,6 +1077,48 @@ _bridge_pending_tasks() {
   echo "${n:-0}"
 }
 
+# _bridge_live_bg_shells — background shells still running under this hook's
+# Claude Code process: its direct children that are Bash tool wrappers
+# (`bash -c source …/shell-snapshots/snapshot-…`). Claude Code fires no
+# TaskCreated for a `run_in_background` shell, so a worker that ended its turn
+# on one (a pre-pr gate, a CI watch) read `stopped` — red on the factory page —
+# while it was only waiting (#113). At Stop no foreground tool is running, so
+# every such child is background work. Prints 0 on every "can't tell".
+_bridge_live_bg_shells() {
+  local pid=$$ comm i=0 root=""
+  while [ $i -lt 10 ]; do
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+    case "$pid" in ''|0|1) break ;; esac
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null)
+    case "${comm##*/}" in claude) root=$pid; break ;; esac
+    i=$((i + 1))
+  done
+  [ -n "$root" ] || { echo 0; return; }
+  ps -A -o pid=,ppid=,args= 2>/dev/null | awk -v root="$root" '
+    $2 == root && /shell-snapshots\/snapshot-/ { n++ } END { print n + 0 }'
+}
+
+# _bridge_shell_bg_sync <name> <state> — keep the bg-task count in step with
+# the background shells (#113). Whatever the last Stop counted is released on
+# every hook (the agent woke, so the shells it waited on have reported back or
+# will be counted again), then a Stop (`idle`) counts the live ones and holds
+# that many in the bg-task dimension, which `list` reports as bgTask and the
+# factory page as waiting. The count it added lives in turn-state/<name>.shells
+# so it never takes back a TaskCreated it did not add.
+_bridge_shell_bg_sync() {
+  local name="$1" state="$2" f n i
+  f="$(_bridge_turn_state_dir)/$name.shells"
+  n=$(cat "$f" 2>/dev/null) || n=0
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  for ((i = 0; i < n; i++)); do bridge_bg_task end --name="$name"; done
+  rm -f "$f" 2>/dev/null || true
+  [ "$state" = "idle" ] || return 0
+  n=$(_bridge_live_bg_shells)
+  [ "$n" -gt 0 ] 2>/dev/null || return 0
+  for ((i = 0; i < n; i++)); do bridge_bg_task start --name="$name"; done
+  echo "$n" > "$f" 2>/dev/null || true
+}
+
 # bridge_hook_status <status> [--name=<name>]
 # bridge_hook_status <name> <status>
 #
@@ -1219,6 +1261,8 @@ bridge_hook_status() {
       state="blocked"; source="stop-promotion"
     fi
   fi
+  # #113 — background shells count as outstanding work; see _bridge_shell_bg_sync.
+  _bridge_shell_bg_sync "$name" "$state" 2>/dev/null || true
   # #98 — a turn that ended with a handoff is `stopped`, or `waiting` when
   # background work is still outstanding. `idle` stays a valid status for
   # callers that write it themselves; the hooks no longer do.

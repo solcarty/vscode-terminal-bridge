@@ -14,6 +14,9 @@ RestartSec=2
 # The default KillMode=control-group would kill every session on each restart;
 # terminals must outlive the bridge, so only the bridge process is stopped.
 KillMode=process
+# A worker's process (it lives in this cgroup too) killed for memory must not
+# fail the unit: the default OOMPolicy=stop restarts the bridge for nothing.
+OOMPolicy=continue
 # systemd's default PATH has no nvm/homebrew node and no ~/.local/bin; the
 # install script records the PATH it ran with.
 Environment=PATH=@PATH@

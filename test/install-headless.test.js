@@ -17,6 +17,7 @@ const app = path.join(process.env.HOME, '.vscode-terminal-bridge', 'headless', '
 
 check('--print-unit renders without installing', r.status === 0, r.stderr);
 check('Restart=always', /^Restart=always$/m.test(unit), unit);
+check('OOMPolicy=continue', /^OOMPolicy=continue$/m.test(unit), unit);
 check('KillMode=process, so a restart keeps the tmux sessions', /^KillMode=process$/m.test(unit), unit);
 check('ExecStart runs the installed headless.js with node by absolute path',
   new RegExp(`^ExecStart=/\\S*node ${app}/headless\\.js `, 'm').test(unit), unit.match(/^ExecStart=.*$/m));

@@ -65,13 +65,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   h.vscodeMock._config.stages = [
     { key: 'build', label: 'Build', codicon: 'tools' },
     { key: 'merged', label: 'Merged', codicon: 'git-merge', terminal: true },
-    { key: 'bad key', label: 'x', codicon: 'not valid!' },
+    { key: 'bad key', label: 'x', codicon: 'not valid!', color: 'not a color!', attention: 'yes' },
+    { key: 'ask', label: 'Question', codicon: 'question', color: 'charts.orange', attention: true },
     { label: 'no key' },
   ];
   const stages = (await list()).stages;
   check('configured stages are normalized and listed in order',
-    stages.length === 3 && stages[0].key === 'build' && stages[1].terminal === true, stages);
+    stages.length === 4 && stages[0].key === 'build' && stages[1].terminal === true, stages);
   check('an invalid codicon is dropped, the stage kept', stages[2].key === 'bad key' && stages[2].codicon === undefined, stages);
+  check('color and attention ride on /list', stages[3].color === 'charts.orange' && stages[3].attention === true, stages);
+  check('an invalid color or non-true attention is dropped',
+    !('color' in stages[2]) && !('attention' in stages[2]) && !('color' in stages[0]), stages);
 
   console.log(fails ? `\n${fails} FAILURE(S)` : '\nall green');
   process.exit(fails ? 1 : 0);

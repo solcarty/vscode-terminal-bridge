@@ -40,13 +40,17 @@ const check = (label, cond, got) => {
   fs.writeFileSync(configPath, JSON.stringify({ stages: [
     { key: 'build', label: 'Build', codicon: 'tools' },
     { key: 'merged', label: 'Merged', codicon: 'git-merge', terminal: true },
+    { key: 'ask', label: 'Question', codicon: 'question', color: 'charts.orange', attention: true },
   ] }));
 
   const bridge = await startHeadless({ folders: [folder] });
   const row = async n => (await get(bridge.port, '/list')).terminals.find(t => t.name === n);
   try {
     check('the config file stage list is served on /list',
-      (await get(bridge.port, '/list')).stages.map(s => s.key).join() === 'build,merged', await get(bridge.port, '/list'));
+      (await get(bridge.port, '/list')).stages.map(s => s.key).join() === 'build,merged,ask', await get(bridge.port, '/list'));
+    const ask = (await get(bridge.port, '/list')).stages.find(s => s.key === 'ask');
+    check('the headless config carries color and attention through /list',
+      ask && ask.color === 'charts.orange' && ask.attention === true, ask);
 
     await bridgectl(folder, 'open', 'stg', folder, 'sleep 60');
     for (let i = 0; i < 50 && !(await row('stg')); i++) await wait(100);

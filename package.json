@@ -2,7 +2,7 @@
   "name": "terminal-bridge",
   "displayName": "SDO Terminal Bridge",
   "description": "Opens, renames, and closes VS Code terminal tabs via a local HTTP API",
-  "version": "0.40.1",
+  "version": "0.41.0",
   "scripts": {
     "test": "node test/run.js"
   },
@@ -39,7 +39,9 @@
               "key": { "type": "string" },
               "label": { "type": "string" },
               "codicon": { "type": "string", "description": "A codicon id, e.g. git-pull-request." },
-              "terminal": { "type": "boolean", "description": "A final stage (e.g. merged): shown as done, not current work." }
+              "terminal": { "type": "boolean", "description": "A final stage (e.g. merged): shown as done, not current work." },
+              "color": { "type": "string", "description": "A theme color id, e.g. charts.orange. Replaces the status's color on this stage's icon." },
+              "attention": { "type": "boolean", "description": "Sort a terminal in this stage with the rows that need a person, whatever its status." }
             }
           }
         },

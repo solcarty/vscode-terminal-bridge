@@ -610,6 +610,11 @@ function normalizeStages(raw) {
     const stage = { key: s.key, label: typeof s.label === 'string' && s.label ? s.label : s.key };
     if (typeof s.codicon === 'string' && /^[a-z0-9-]+(~spin)?$/.test(s.codicon)) stage.codicon = s.codicon;
     if (s.terminal === true) stage.terminal = true;
+    // color: a theme color id (charts.orange, terminal.ansiRed); attention:
+    // sort with the rows that need a person. Both must survive /list so a
+    // window deferring to a headless bridge draws the same row.
+    if (typeof s.color === 'string' && /^[A-Za-z0-9]+(\.[A-Za-z0-9-]+)*$/.test(s.color)) stage.color = s.color;
+    if (s.attention === true) stage.attention = true;
     out.push(stage);
   }
   return out;

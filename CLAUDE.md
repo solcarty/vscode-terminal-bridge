@@ -250,6 +250,13 @@ only other channel and is overwritten by whatever writes last.
   dropped rather than put behind a setting: a flag per display detail is the bridge specifying its
   consumers' output. The bridge adds no text of its own to a description.
 - The All hosts view passes no stages, so its rows are unchanged; a stage there is future work.
+- **A stage may carry its own `color` and `attention`** (v0.41.0). A step that means "a person should
+  look" (a question waiting on an answer) read the same as any other idle step, and sorted with them.
+  `color` (a theme color id) replaces the status's colour on the stage's icon, and `attention: true`
+  sorts the row with the rows that need a person. Both are config, like the stage itself, so the bridge
+  still names no step. Attention states keep their own icon and colour over either. `normalizeStages`
+  passes both through, so they reach `/list` and a window deferring to a headless bridge; it drops a
+  `color` that isn't a color id and an `attention` that isn't `true`, the same as a bad codicon.
 
 ## Fields are a map the bridge never reads (v0.40.0+)
 

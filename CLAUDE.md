@@ -8,6 +8,13 @@ Application-agnostic — any repo or process can call it via HTTP. Not coupled t
 
 **This file is the design record; [`README.md`](README.md) is the contract.** Endpoints, fields, settings, the CLI surface and the composition patterns belong there — a caller should never have to read this file to use the extension. What belongs here is the *why*: which incident forced a field's shape, what a contract deliberately refuses to do, and which alternative was rejected. A change that alters behaviour updates both — the reference there, the reasoning here. v0.27.0 shipped documented only in this file, which is the failure this note exists to prevent.
 
+## Never work in the main checkout
+
+Do not edit, branch or commit in the repo's main checkout. Feature work goes in a git worktree under
+`~/Workspace/vscode-terminal-bridge-worktrees/<branch>`, on its own branch. The main checkout stays
+clean on `main`: a sync job fast-forwards it, and skips it while it is dirty, so uncommitted work
+there silently stops every update to that host until someone notices.
+
 ## How it works
 
 - On activation: starts an HTTP server on `127.0.0.1:31415` (increments port if taken)

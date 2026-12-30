@@ -814,6 +814,9 @@ Every bridge PR used to end at a hand-merge. `pr-merge.yml` + `.github/scripts/p
 - **A self-contained script, not agent-workflows' `bin/pr-merge`.** That one reads per-project env files and a CI-run classifier from a private repo; a public repo can't depend on it, and this repo has two checks, so reading check-runs by name is enough. The decision logic (order of checks, `--match-head-commit`, hold read failing closed) is the same.
 - **Fork PRs never touch the runner.** A self-hosted runner on a public repo is arbitrary code execution for whoever opens a PR. `version-check` jobs carry `head.repo.full_name == github.repository`, `pr-merge` checks out `main` rather than the PR, and the script refuses a cross-repo PR. The fork approval policy is `all_external_contributors`.
 - **`MERGE_TOKEN` is optional but needed for releases.** A merge by `GITHUB_TOKEN` doesn't start `release.yml`; a PAT's does. Without it the merge works and `release` must be dispatched by hand.
+- **A closed issue in another repo needs the PAT to reach that repo** (house.health#18271): the hold
+  read fails closed, so a PAT scoped to this repo alone blocks every PR that closes a tracker issue.
+  The fix is the grant (Issues: read, write to close), never a softer read.
 - **One runner, labels `[self-hosted, bridge]`**, sized small: the repo has no npm dependencies, CI needs Node and tmux.
 
 ## Releasing (#6952, v0.29.0+)

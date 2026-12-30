@@ -8,8 +8,10 @@
 #
 # Token: GITHUB_TOKEN merges, but a merge made with it does not trigger other workflows, and
 # release.yml is triggered by the push to main. Set the repo secret MERGE_TOKEN (a PAT with
-# contents + pull-requests write on this repo; issues write if PRs close issues elsewhere) so
-# the merge pushes as a user and release.yml fires. Without it the workflow still merges, but a
+# contents + pull-requests write on this repo) so the merge pushes as a user and release.yml
+# fires. If PRs close issues in another repo, the PAT also needs that repo: Issues: read for the
+# merge:sol hold (a private repo it cannot read blocks the merge), and write to close the issue
+# after the merge. Without MERGE_TOKEN the workflow still merges this repo's own PRs, but a
 # release needs a manual `gh workflow run release` afterwards, and `Closes owner/repo#N` for
 # another repo is not acted on.
 name: pr-merge

@@ -71,7 +71,7 @@ for ref in $(printf '%s\n%s\n' "$body_refs" "$branch_refs" | sort -u); do
     if ! grep -qxF "$ref" <<<"$body_refs" && grep -q 'Could not resolve to an issue or pull request' <<<"$il"; then
       continue
     fi
-    die "could not read $r#$n for the merge:sol hold"
+    die "could not read $r#$n for the merge:sol hold (the token needs Issues: read on $r): $(tr '\n' ' ' <<<"$il")"
   fi
   has_label merge:sol "$il" && stop held-for-sol "issue $r#$n carries merge:sol"
 done

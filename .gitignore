@@ -10,3 +10,6 @@ node_modules/
 # version control. The path is a consumer convention the extension should not be
 # hardcoding at all; see #57.
 .sdo/
+
+# Per-worktree plan of a worker session, never a repo file.
+PLAN.md

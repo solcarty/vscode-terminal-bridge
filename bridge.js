@@ -312,35 +312,51 @@ function isPidAlive(pid) {
 // see house.health#4589) to answer "is there actually an agent under this
 // shell". Answer it once, here.
 //
+// The agent is not always the shell's direct child: on the headless hosts the
+// tree is bash → bash → claude (house.health#18259), so descendants are searched
+// to AGENT_DEPTH levels.
+//
 // Same fail-closed contract as isPidAlive: null means unknown, never dead,
-// and the read is time-boxed so a hung pgrep/ps can't block /list. Only
-// meaningful for a pid already confirmed alive — callers pass null/false
-// straight through rather than invoking this.
-async function hasAgentChild(pid) {
-  const cmds = await childCommands(pid);
-  return cmds === null ? null : cmds.some(cmd => /claude/i.test(cmd));
-}
+// and the read is time-boxed so a hung ps can't block /list. Only meaningful
+// for a pid already confirmed alive — callers pass null/false straight through
+// rather than invoking this.
+const AGENT_DEPTH = 3;
 
-// The commands of a pid's direct children: [] for none, null when unreadable.
-async function childCommands(pid) {
-  if (!pid) return null;
+// One snapshot of every process, shared by all rows of a /list: ppid → children.
+// null when unreadable.
+async function processSnapshot() {
   try {
-    const childPids = await Promise.race([
-      execAsync(`pgrep -P ${pid}`)
-        .then(({ stdout }) => stdout.split('\n').map(s => s.trim()).filter(Boolean))
-        // pgrep exits 1 with empty stdout when the pid has no children — that
-        // is a legitimate "no agent here", not a failed read.
-        .catch(err => (err && err.code === 1) ? [] : Promise.reject(err)),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 250)),
-    ]);
-    if (childPids.length === 0) return [];
-    return await Promise.all(childPids.map(cpid =>
-      execAsync(`ps -p ${cpid} -o command=`).then(({ stdout }) => stdout.trim()).catch(() => '')
-    ));
+    // -ww: never clip a command. The buffer is for hosts with long argv.
+    const { stdout } = await execAsync('ps -A -ww -o pid=,ppid=,command=',
+      { timeout: 250, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 });
+    const pids = new Set();
+    const children = new Map();
+    for (const line of stdout.split('\n')) {
+      const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+      if (!m) continue;
+      const proc = { pid: Number(m[1]), command: m[3] };
+      const ppid = Number(m[2]);
+      pids.add(proc.pid);
+      if (!children.has(ppid)) children.set(ppid, []);
+      children.get(ppid).push(proc);
+    }
+    return { pids, children };
   } catch {
-    // pgrep/ps missing, timed out, or otherwise unreadable — unknown, not dead.
+    // ps missing, timed out, or otherwise unreadable — unknown, not dead.
     return null;
   }
+}
+
+function hasAgentDescendant(snapshot, pid) {
+  // A snapshot without the shell itself cannot say anything about its children.
+  if (!snapshot || !snapshot.pids.has(pid)) return null;
+  let level = [pid];
+  for (let depth = 0; depth < AGENT_DEPTH && level.length; depth++) {
+    const procs = level.flatMap(p => snapshot.children.get(p) || []);
+    if (procs.some(p => /claude/i.test(p.command))) return true;
+    level = procs.map(p => p.pid);
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -2588,10 +2604,10 @@ function startBridge(bridgeHost, context) {
           persistMetadata(context, name, { pid });
         }
       }
-      // #4589 — resolve pidAlive per row first, then only pay for the child-
-      // process check (pgrep + ps, up to 250ms each) on rows whose shell is
-      // actually confirmed alive. A dead or unknown shell can't have a live
-      // agent child, so those pass straight through as false/null.
+      // #4589 — resolve pidAlive per row first, then only pay for the process
+      // snapshot (one ps, up to 250ms) when some shell is actually confirmed
+      // alive. A dead or unknown shell can't have a live agent under it, so
+      // those pass straight through as false/null.
       const pidAliveByName = new Map();
       for (const name of Object.keys(metadata)) {
         pidAliveByName.set(
@@ -2599,11 +2615,11 @@ function startBridge(bridgeHost, context) {
           terminals.has(name) && !livePids.has(name) ? null : isPidAlive(metadata[name].pid)
         );
       }
+      const snapshot = [...pidAliveByName.values()].includes(true) ? await processSnapshot() : null;
       const agentAliveByName = new Map();
-      await Promise.all(Object.keys(metadata).map(async (name) => {
-        const alive = pidAliveByName.get(name);
-        agentAliveByName.set(name, alive === true ? await hasAgentChild(metadata[name].pid) : alive);
-      }));
+      for (const [name, alive] of pidAliveByName) {
+        agentAliveByName.set(name, alive === true ? hasAgentDescendant(snapshot, Number(metadata[name].pid)) : alive);
+      }
       //
       // Timestamps (v0.18.0+) answer the question status alone can't: not
       // "what state is this in" but "does it need me right now". A terminal at
@@ -2633,7 +2649,7 @@ function startBridge(bridgeHost, context) {
         // crashed back to a bare shell prompt. Same null-means-unknown
         // contract as pidAlive — a shell confirmed dead or unresolved makes
         // this null/false without ever running the child-process check, and
-        // a hung pgrep/ps times out to null rather than asserting death.
+        // a hung ps times out to null rather than asserting death.
         // This does NOT prove the agent is doing anything (a wedged agent's
         // process is still alive) — pair it with lastHeartbeatAt for that.
         agentAlive: agentAliveByName.get(name) ?? null,

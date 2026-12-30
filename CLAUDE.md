@@ -50,11 +50,14 @@ correct check was always `pgrep -P <pid>` for a live `claude` descendant, not th
 name — every caller doing this by hand was one `ps -p` typo away from the same false read.
 
 `agentAlive` runs that check inside `/list` so nobody has to. It reports whether the tracked shell
-has a live child process whose command matches `claude`. Same fail-closed contract as `pidAlive`:
-`null` means unknown, never dead, and is the only thing an unresolved pid or a timed-out `pgrep`/`ps`
-read (time-boxed at 250ms, same box as `pidAlive`) is allowed to report. A shell already confirmed
+has a live descendant, to depth 3, whose command matches `claude`. Direct children were not enough
+(house.health#18259): on the headless hosts the tree is `bash` → `bash` → `claude`, every live tab
+read `false`, and a sweep that trusted it closed a working session. One `ps -A` snapshot serves every
+row, so the walk has one time box instead of a `pgrep` per level and a `ps` per child. Same fail-closed contract as `pidAlive`:
+`null` means unknown, never dead, and is the only thing an unresolved pid or a timed-out `ps`
+read (time-boxed at 250ms) is allowed to report. A snapshot that lacks the shell itself is also `null`. A shell already confirmed
 dead (`pidAlive: false`) reports `agentAlive: false` directly without spending a child-process read
-on it — a dead shell cannot have a live child.
+on it — a dead shell cannot have a live agent.
 
 `agentAlive` does not prove the agent is *doing* anything — a wedged agent's process is still alive.
 Pair it with `lastHeartbeatAt` for that, the same way `pidAlive` always needed to be.

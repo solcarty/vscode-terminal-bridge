@@ -5,7 +5,7 @@
 #   - it is open, not a draft, from this repo (never a fork), and carries `integrate:ready`
 #   - the `test` and `version` jobs of version-check both succeeded on that head
 #   - the latest `review/agent` status, if any status exists, is `success`
-#   - neither the PR nor an issue it closes carries `merge:sol`
+# Nothing else holds it for a person: no label is a hold, and the issues it closes are not read.
 # The merge is pinned to the head SHA it read (--match-head-commit), so a push between the read
 # and the merge is refused by GitHub.
 #
@@ -23,7 +23,7 @@ CHECKS="${PR_MERGE_CHECKS:-test version}"
 stop() { echo "stopped $1 $2"; echo "pr-merge: PR #$PR not merged: $2" >&2; exit 2; }
 die()  { echo "pr-merge: $1" >&2; exit 1; }
 
-J="$(gh pr view "$PR" -R "$REPO" --json state,isDraft,isCrossRepository,headRefOid,headRefName,baseRefName,body,url,labels,mergeCommit)" \
+J="$(gh pr view "$PR" -R "$REPO" --json state,isDraft,isCrossRepository,headRefOid,baseRefName,url,labels,mergeCommit)" \
   || die "could not read PR #$PR in $REPO"
 f() { jq -r "$1" <<<"$J"; }
 
@@ -57,24 +57,6 @@ case "$rv" in
   failure) stop review-open "review/agent is failure on ${sha:0:7}" ;;
   *)       stop review-pending "review/agent is $rv on ${sha:0:7}" ;;
 esac
-
-# Hold: merge:sol on the PR, or on any issue it closes (`Closes #N`, `Closes owner/repo#N`, or an
-# issue-<N>-* branch). An issue that cannot be read stops the script, so the hold never fails open.
-has_label merge:sol && stop held-for-sol "PR #$PR carries merge:sol"
-body_refs="$(f .body | grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?):? +([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)?#[0-9]+' | sed -E 's/^[^ ]+ +//')"
-branch_refs="$(f .headRefName | sed -nE 's/^issue-([0-9]+)(-.*)?$/#\1/p')"
-# An issue-<N>-* branch names an issue in the tracker repo, which is often not this one. A ref taken
-# only from the branch that does not exist here is skipped; any other read failure still stops.
-for ref in $(printf '%s\n%s\n' "$body_refs" "$branch_refs" | sort -u); do
-  r="${ref%#*}"; n="${ref#*#}"; r="${r:-$REPO}"
-  if ! il="$(gh issue view "$n" -R "$r" --json labels 2>&1)"; then
-    if ! grep -qxF "$ref" <<<"$body_refs" && grep -q 'Could not resolve to an issue or pull request' <<<"$il"; then
-      continue
-    fi
-    die "could not read $r#$n for the merge:sol hold (the token needs Issues: read on $r): $(tr '\n' ' ' <<<"$il")"
-  fi
-  has_label merge:sol "$il" && stop held-for-sol "issue $r#$n carries merge:sol"
-done
 
 [ "$CHECK" -eq 1 ] && { echo "would-merge $sha $url"; exit 0; }
 

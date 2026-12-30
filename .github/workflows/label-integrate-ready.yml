@@ -2,7 +2,7 @@ name: Label integrate:ready
 
 # A non-draft `issue-*` PR into `main` gets `integrate:ready` when it is opened or marked ready, so
 # nobody has to label by hand. pr-merge.yml still decides when it merges (green version-check, green
-# review/agent, no merge:sol); this only supplies the label it requires. Drafts, other branch
+# review/agent); this only supplies the label it requires. Drafts, other branch
 # names, other bases and fork PRs get nothing.
 #
 # A label added with GITHUB_TOKEN does not fire `labeled` workflows, which is fine: pr-merge.yml
